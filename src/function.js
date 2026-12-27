@@ -5,6 +5,7 @@ import {
   getDiminishingMoodGain,
   getMoodLabel,
   getMoodEfficiency,
+  getRank,
   getStorageCapacity,
   getTempCapacity,
   getDatacenterOutput,
@@ -30,6 +31,9 @@ export const initialGameState = {
   confirmExit: false,
   isWorking: false,
   manager: false,
+  executive: false,
+  managers:  0,  
+  researchers: 0,
   workers: 0,
 };
 
@@ -86,6 +90,8 @@ export function createGame() {
   let terminal;
   let busyTimer = null;
   let workerTimer = null;
+  let researcherTimer = null;
+  let managerTimer = null;
   let payrollTimer = null;
   let projectTimer = null;
   let activeTab = "main";
@@ -107,6 +113,7 @@ export function createGame() {
       bonus: normalizeBonus(state),
       sysadmin: state.sysadmin || state.days >= 5,
       manager: state.manager || state.days >= 15,
+      executive: state.executive || state.days >= 50,
     };
   }
 
@@ -538,6 +545,7 @@ export function createGame() {
     pushLog(
       [
         "--- STATS ---",
+        `Rank: ${getRank(state)}`,
         `Wealth: $${state.cash}`,
         `Mood: ${getMoodLabel(state.mood)} (${state.mood}/100)`,
         `Mood efficiency: ${Math.round(getMoodEfficiency(state.mood) * 100)}%`,
@@ -547,7 +555,10 @@ export function createGame() {
         `Days: ${state.days}`,
         `Sysadmin unlocked: ${state.sysadmin ? "Yes" : "No"}`,
         `Manager unlocked: ${state.manager ? "Yes" : "No"}`,
+        `Executive unlocked: ${state.executive ? "Yes" : "No"}`,
         `Workers hired: ${state.workers}`,
+        `Researchers hired: ${state.researchers}`,
+        `Manager workers: ${state.mmanagers}`,
         `Research: ${getTotalResearch(state)} (Temp ${state.tempResearch}/${getTempCapacity(state.memory)}, Stored ${state.storedResearch}/${getStorageCapacity(state.storage)})`,
       ].join("\n")
     );
@@ -616,8 +627,10 @@ export function createGame() {
       const nextDay = state.days + 1;
       const unlocksSysadmin = nextDay >= 5 && !state.sysadmin;
       const unlocksManager = nextDay >= 15 && !state.manager;
+      const unlocksExecutive = nextDay >= 50 && !state.executive;
       const nextSysadmin = state.sysadmin || nextDay >= 5;
       const nextManager = state.manager || nextDay >= 15;
+      const nextExecutive = state.executive || nextDay >= 50;
       const flushed = nextSysadmin
         ? flushTempToStorage(state)
         : { tempResearch: state.tempResearch, storedResearch: state.storedResearch, moved: 0 };
@@ -630,10 +643,13 @@ export function createGame() {
           days: nextDay,
           sysadmin: nextSysadmin,
           manager: nextManager,
+          executive: nextExecutive,
           tempResearch: flushed.tempResearch,
           storedResearch: flushed.storedResearch,
         }),
-        unlocksManager
+        unlocksExecutive
+          ? `Day ${nextDay} complete! Mood restored to 100. EXECUTIVE ACCESS UNLOCKED - worker promotions are now available.`
+          : unlocksManager
           ? `Day ${nextDay} complete! Mood restored to 100. MANAGER ACCESS UNLOCKED - worker management panel is now online.`
           : unlocksSysadmin
             ? `Day ${nextDay} complete! Mood restored to 100. SYSADMIN ACCESS UNLOCKED - server hardware panel is now online.`
@@ -649,8 +665,8 @@ export function createGame() {
       pushLog("Worker management unlocks on Day 15.");
       return;
     }
-    if (state.cash < 10) {
-      pushLog("Not enough cash to hire a worker (need $10).");
+    if (state.cash < 100) {
+      pushLog("Not enough cash to hire a worker (need $100).");
       return;
     }
     updateGame(
@@ -680,6 +696,52 @@ export function createGame() {
       }),
       (next) => `Fired 1 worker. Received $50 severance refund. Active workers: ${next.workers}.`
     );
+  }
+
+  function promoteWorker(type, state) {
+    if (!state.executive) {
+      pushLog("Executive worker promotions unlock on Day 50.");
+      return;
+    }
+    if (state.workers <= 0) {
+      pushLog("No workers available to promote.");
+      return;
+    }
+
+    if (type === "researcher") {
+      const cost = 500;
+      if (state.cash < cost) {
+        pushLog(`Not enough cash to promote a researcher (need $${cost}).`);
+        return;
+      }
+      updateGame(
+        (prev) => ({
+          ...prev,
+          cash: prev.cash - cost,
+          workers: prev.workers - 1,
+          researchers: prev.researchers + 1,
+        }),
+        (next) => `Promoted 1 worker to Researcher. Researchers: ${next.researchers}.`
+      );
+      return;
+    }
+
+    if (type === "manager") {
+      const cost = 1000;
+      if (state.cash < cost) {
+        pushLog(`Not enough cash to promote a manager (need $${cost}).`);
+        return;
+      }
+      updateGame(
+        (prev) => ({
+          ...prev,
+          cash: prev.cash - cost,
+          workers: prev.workers - 1,
+          mmanagers: prev.mmanagers + 1,
+        }),
+        (next) => `Promoted 1 worker to Manager. Managers: ${next.mmanagers}.`
+      );
+    }
   }
 
   function buyHardware(type, state) {
@@ -723,6 +785,8 @@ export function createGame() {
       if (cmd === "y") {
         if (busyTimer) clearTimeout(busyTimer);
         if (workerTimer) clearInterval(workerTimer);
+        if (researcherTimer) clearInterval(researcherTimer);
+        if (managerTimer) clearInterval(managerTimer);
         if (payrollTimer) clearInterval(payrollTimer);
         if (projectTimer) clearInterval(projectTimer);
         appComponent.setState((prev) => ({ ...prev, confirmExit: false, commandText: "" }));
@@ -764,6 +828,7 @@ export function createGame() {
     buyHardware,
     hireWorker,
     fireWorker,
+    promoteWorker,
     handleCommand,
     setActiveTab,
     getActiveTab: () => activeTab,
@@ -802,10 +867,9 @@ export function createGame() {
   workerTimer = setInterval(() => {
     if (currentState.workers > 0) {
       appComponent.setState((prev) => {
-        const workerOutput = Math.max(
-          1,
-          Math.floor(prev.workers * getMoodEfficiency(prev.mood))
-        );
+        const workerOutput = prev.workers > 0
+          ? Math.max(1, Math.floor(prev.workers * getMoodEfficiency(prev.mood)))
+          : 0;
         return {
           ...prev,
           lines: prev.lines + workerOutput,
@@ -813,6 +877,63 @@ export function createGame() {
       });
     }
   }, 1000);
+
+  researcherTimer = setInterval(() => {
+    if (currentState.researchers > 0) {
+      appComponent.setState((prev) => {
+        const gained = addProjectResearch(prev, prev.researchers);
+        const flushed = prev.sysadmin
+          ? flushTempToStorage({
+              ...prev,
+              tempResearch: gained.tempResearch,
+              storedResearch: gained.storedResearch,
+            })
+          : {
+              tempResearch: gained.tempResearch,
+              storedResearch: gained.storedResearch,
+            };
+        const created = Math.floor(prev.lines / 10);
+        const leftover = prev.lines % 10;
+        if (created > 0) {
+          queueMicrotask(() =>
+            pushLog(
+              `Researchers registered ${created} software(s). Leftover lines: ${leftover}.`
+            )
+          );
+        }
+        return {
+          ...prev,
+          tempResearch: flushed.tempResearch,
+          storedResearch: flushed.storedResearch,
+          softwares: prev.softwares + created,
+          lines: leftover,
+        };
+      });
+    }
+  }, 10000);
+
+  managerTimer = setInterval(() => {
+    if (currentState.mmanagers > 0) {
+      appComponent.setState((prev) => {
+        if (prev.softwares <= 0) return prev;
+        const softwareEarned = prev.softwares * 5;
+        const moodGain = getDiminishingMoodGain(prev.mood, 2 + prev.softwares);
+        const nextBonus = getNextBonus(prev);
+        queueMicrotask(() =>
+          pushLog(
+            `Manager auto-cashed out ${prev.softwares} software(s) for $${softwareEarned}! Bonus is now ${nextBonus}x.`
+          )
+        );
+        return {
+          ...prev,
+          cash: prev.cash + softwareEarned,
+          bonus: nextBonus,
+          softwares: 0,
+          mood: Math.min(100, prev.mood + moodGain),
+        };
+      });
+    }
+  }, 20000);
 
   payrollTimer = setInterval(() => {
     if (currentState.workers > 0) {

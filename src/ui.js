@@ -2,6 +2,7 @@ import { widget } from "./reactor.js";
 import {
   getMoodLabel,
   getMoodEfficiency,
+  getRank,
   getStorageCapacity,
   getTempCapacity,
   getDatacenterOutput,
@@ -323,7 +324,7 @@ function renderManagerPanel(state, btnStyle, actions) {
         "button",
         {
           style: btnStyle,
-          disabled: state.cash < 10,
+          disabled: state.cash < 100,
           onClick: () => actions.hireWorker(state),
         },
         "Hire Worker ($100)"
@@ -337,10 +338,32 @@ function renderManagerPanel(state, btnStyle, actions) {
         },
         "Fire Worker (+$50)"
       ),
+      state.executive
+        ? widget(
+            "button",
+            {
+              style: btnStyle,
+              disabled: state.workers <= 0 || state.cash < 500,
+              onClick: () => actions.promoteWorker("researcher", state),
+            },
+            "Promote to Researcher ($500)"
+          )
+        : null,
+      state.executive
+        ? widget(
+            "button",
+            {
+              style: btnStyle,
+              disabled: state.workers <= 0 || state.cash < 1000,
+              onClick: () => actions.promoteWorker("manager", state),
+            },
+            "Promote to Manager ($1000)"
+          )
+        : null,
       widget(
         "span",
         { style: { alignSelf: "center", fontFamily: "monospace", fontSize: "12px" } },
-        `Output: ${Math.max(1, Math.floor(state.workers * getMoodEfficiency(state.mood)))} line(s)/sec | Payroll: $${state.workers}/10 sec`
+        `Worker output: ${state.workers > 0 ? Math.max(1, Math.floor(state.workers * getMoodEfficiency(state.mood))) : 0} line(s)/sec | Workers: ${state.workers} | Researchers: ${state.researchers} | Managers: ${state.mmanagers} | Payroll: $${state.workers}/10 sec | Managers auto-cashout | Researchers auto-register`
       )
     )
   );
@@ -482,6 +505,7 @@ export function renderUI(state, actions) {
         },
       },
       widget("span", null, `Day: ${state.days}`),
+      widget("span", null, `Rank: ${getRank(state)}`),
       widget("span", null, `Cash: $${state.cash}`),
       widget("span", null, `Mood: ${getMoodLabel(state.mood)} (${state.mood}/100)`),
       widget("span", null, `Mood Efficiency: ${Math.round(getMoodEfficiency(state.mood) * 100)}%`),
@@ -489,7 +513,10 @@ export function renderUI(state, actions) {
       widget("span", null, `Softwares: ${state.softwares}`),
       widget("span", null, `Bonus: ${state.bonus}x`),
       state.sysadmin ? widget("span", null, `Research: ${getTotalResearch(state)}`) : null,
-      state.manager ? widget("span", null, `Workers: ${state.workers}`) : null
+      state.manager ? widget("span", null, `Workers: ${state.workers}`) : null,
+      state.executive
+        ? widget("span", null, `Researchers: ${state.researchers} | Managers: ${state.mmanagers}`)
+        : null
     ),
     widget(
       "div",

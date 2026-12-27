@@ -4,7 +4,7 @@ export const INTRO_TEXT = [
   "Make software simulator — A CLI game",
   '"In a world where Felines became intelligent instead of apes..." (Yes Human Collin exists in another universe)',
   "Year 2040: The era where space travel is getting better and newer spaceship design.",
-  "You are Collin(Collin Yard), a sassy British male programmer. You are a senior developer at Nanocorp. You have made several programs in the past.",
+  "You are Collin(Collin Yard), a sassy British male computer scientist and programmer. You are a senior developer at Nanocorp. You have made several programs in the past.",
   "You work at Nanocorp, a public corporation known for making fast CPUs and working in Aerospace, Computing, Defense and Hard drives.",
   "Your father is the CEO of Nanocorp, a retired military commander and engineer. His name is George(George Mono).",
 ];
@@ -24,6 +24,14 @@ export function getMoodEfficiency(mood) {
   // Mood at 70 or above has full efficiency. Below 70, efficiency decreases
   // linearly to a 35% floor at zero mood.
   return 0.35 + 0.65 * (normalizedMood / 70);
+}
+
+export function getRank(state) {
+  const days = Math.max(0, Number(state?.days) || 0);
+  if (days >= 50) return "Executive Scientific Officer";
+  if (days >= 30) return "Management Officer";
+  if (days >= 15) return "Recruiter";
+  return "Developer";
 }
 
 export function getDiminishingMoodGain(mood, amount) {
