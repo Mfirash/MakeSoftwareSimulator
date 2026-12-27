@@ -1,0 +1,4 @@
+window.__game.setState({
+  cash: 100000,
+  days: 50,
+});
